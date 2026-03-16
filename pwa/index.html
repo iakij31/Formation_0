@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<!--
+  ═══════════════════════════════════════════════════════════
+   ESP32 GPIO Controller — PWA Mobile
+  ═══════════════════════════════════════════════════════════
+
+  Ce fichier est la version standalone (pour développement).
+  Le même contenu est embarqué dans le fichier .ino de l'ESP32.
+
+  COMMENT TESTER SANS ESP32 :
+    1. Ouvrir ce fichier avec VS Code + extension "Live Server"
+    2. Ou lancer : python3 -m http.server 8080
+    3. L'app affichera "Déconnecté" car l'ESP32 n'est pas là,
+       mais vous verrez l'interface complète.
+  ═══════════════════════════════════════════════════════════
+-->
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0f0f1a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ESP32 Ctrl">
+  <title>ESP32 Controller</title>
+  <link rel="manifest" href="/manifest.json">
+
+  <style>
+    /* ══ Palette de couleurs ══════════════════════════════════ */
+    :root {
+      --bg:     #0f0f1a;
+      --card:   #1e1e2e;
+      --border: #2d2d3e;
+      --green:  #22c55e;
+      --red:    #ef4444;
+      --text:   #e2e8f0;
+      --muted:  #64748b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      min-height: 100vh;
+      max-width: 480px;   /* centré sur grands écrans */
+      margin: 0 auto;
+    }
+
+    /* ══ En-tête fixe ═════════════════════════════════════════ */
+    header {
+      background: var(--card);
+      padding: 20px;
+      text-align: center;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    header h1 { font-size: 1.4rem; font-weight: 700; }
+    header p  { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+
+    /* ══ Barre de statut de connexion ══════════════════════════ */
+    #status-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 20px;
+      background: #0a0a14;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    #status-dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+      transition: background 0.4s;
+    }
+    #status-dot.ok    { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    #status-dot.error { background: var(--red);   box-shadow: 0 0 6px var(--red);   }
+
+    /* ══ Conteneur des cartes ═════════════════════════════════ */
+    .container {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* ══ Carte GPIO ═══════════════════════════════════════════ */
+    .gpio-card {
+      background: var(--card);
+      border-radius: 18px;
+      padding: 26px 22px;
+      border: 1.5px solid var(--border);
+      transition: border-color 0.3s, box-shadow 0.3s;
+    }
+    /* Quand le GPIO est actif, la carte s'illumine en vert */
+    .gpio-card.on {
+      border-color: var(--green);
+      box-shadow: 0 0 24px rgba(34, 197, 94, 0.12);
+    }
+
+    /* En-tête de la carte (label + badge pin) */
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 22px;
+    }
+    .card-label { font-size: 1.05rem; font-weight: 600; }
+    .card-pin {
+      font-size: 0.72rem;
+      color: var(--muted);
+      background: var(--border);
+      padding: 4px 12px;
+      border-radius: 20px;
+    }
+
+    /* Zone d'état (icône + texte ON/OFF) */
+    .state-display {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    .state-icon { font-size: 2.8rem; margin-bottom: 8px; }
+    .state-text {
+      font-size: 1.6rem;
+      font-weight: 700;
+      color: var(--muted);
+      transition: color 0.3s;
+      letter-spacing: 2px;
+    }
+    .state-text.on { color: var(--green); }
+
+    /* Bouton toggle */
+    .toggle-btn {
+      width: 100%;
+      padding: 15px;
+      border: none;
+      border-radius: 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      transition: transform 0.15s, opacity 0.2s;
+      color: white;
+    }
+    .toggle-btn:active   { transform: scale(0.97); }
+    .toggle-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Vert = Activer, Rouge = Désactiver */
+    .btn-activer { background: linear-gradient(135deg, #22c55e, #16a34a); }
+    .btn-desact  { background: linear-gradient(135deg, #ef4444, #dc2626); }
+
+    /* ══ Pied de page ══════════════════════════════════════════ */
+    footer {
+      text-align: center;
+      padding: 20px;
+      color: var(--muted);
+      font-size: 0.72rem;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ══ EN-TÊTE ══════════════════════════════════════════════ -->
+  <header>
+    <h1>⚡ ESP32 Controller</h1>
+    <p>Contrôle GPIO via WiFi</p>
+  </header>
+
+  <!-- ══ BARRE DE STATUT ══════════════════════════════════════ -->
+  <div id="status-bar">
+    <div id="status-dot"></div>
+    <span id="status-text">Connexion en cours...</span>
+  </div>
+
+  <!-- ══ CARTES GPIO ══════════════════════════════════════════ -->
+  <div class="container">
+
+    <!-- Carte GPIO 25 -->
+    <div class="gpio-card" id="card-25">
+      <div class="card-header">
+        <span class="card-label">Sortie 1</span>
+        <span class="card-pin">GPIO 25</span>
+      </div>
+      <div class="state-display">
+        <div class="state-icon" id="icon-25">⚫</div>
+        <div class="state-text" id="text-25">OFF</div>
+      </div>
+      <button class="toggle-btn btn-activer" id="btn-25" onclick="toggleGPIO(25)">
+        Activer
+      </button>
+    </div>
+
+    <!-- Carte GPIO 26 -->
+    <div class="gpio-card" id="card-26">
+      <div class="card-header">
+        <span class="card-label">Sortie 2</span>
+        <span class="card-pin">GPIO 26</span>
+      </div>
+      <div class="state-display">
+        <div class="state-icon" id="icon-26">⚫</div>
+        <div class="state-text" id="text-26">OFF</div>
+      </div>
+      <button class="toggle-btn btn-activer" id="btn-26" onclick="toggleGPIO(26)">
+        Activer
+      </button>
+    </div>
+
+  </div>
+
+  <footer>ESP32 GPIO Controller &mdash; 192.168.4.1</footer>
+
+  <!-- ══ JAVASCRIPT ══════════════════════════════════════════ -->
+  <script>
+    /*
+     * Architecture de communication :
+     *
+     *  toggleGPIO(25)
+     *      │
+     *      ▼
+     *  fetch("http://192.168.4.1/gpio?pin=25&state=1")
+     *      │
+     *      ▼  (requête HTTP GET)
+     *  ESP32 reçoit la requête → actionne GPIO 25 → répond JSON
+     *      │
+     *      ▼  (réponse JSON)
+     *  { "pin": 25, "state": 1 }
+     *      │
+     *      ▼
+     *  mettreAJourUI(25, true)  → met à jour l'affichage
+     */
+
+    // ── IP de l'ESP32 (fixe en mode Access Point) ─────────────
+    const BASE = 'http://' + (location.hostname || '192.168.4.1');
+
+    // ── Mémoire locale des états ───────────────────────────────
+    const etats = { 25: false, 26: false };
+
+    // ── Met à jour l'interface pour un GPIO ───────────────────
+    function mettreAJourUI(pin, actif) {
+      etats[pin] = actif;
+      const card = document.getElementById('card-' + pin);
+      const icon = document.getElementById('icon-' + pin);
+      const text = document.getElementById('text-' + pin);
+      const btn  = document.getElementById('btn-'  + pin);
+
+      if (actif) {
+        card.classList.add('on');
+        icon.textContent = '💡';
+        text.textContent = 'ON';
+        text.classList.add('on');
+        btn.textContent  = 'Désactiver';
+        btn.className    = 'toggle-btn btn-desact';
+      } else {
+        card.classList.remove('on');
+        icon.textContent = '⚫';
+        text.textContent = 'OFF';
+        text.classList.remove('on');
+        btn.textContent  = 'Activer';
+        btn.className    = 'toggle-btn btn-activer';
+      }
+    }
+
+    // ── Met à jour le voyant de connexion ──────────────────────
+    function setConnexion(ok) {
+      const dot = document.getElementById('status-dot');
+      const txt = document.getElementById('status-text');
+      dot.className  = ok ? 'ok' : 'error';
+      txt.textContent = ok
+        ? 'Connecté — 192.168.4.1'
+        : 'Déconnecté — Rejoignez le WiFi "ESP32-Controller"';
+    }
+
+    // ── Lit l'état actuel des GPIO depuis l'ESP32 ──────────────
+    // Cette fonction est appelée toutes les 3 secondes (polling)
+    async function lireEtats() {
+      try {
+        const rep  = await fetch(BASE + '/status', {
+          signal: AbortSignal.timeout(2500)
+        });
+        const data = await rep.json();
+        // Réponse attendue : { "gpio25": 0, "gpio26": 1 }
+        mettreAJourUI(25, data.gpio25 === 1);
+        mettreAJourUI(26, data.gpio26 === 1);
+        setConnexion(true);
+      } catch (e) {
+        // Timeout ou erreur réseau → ESP32 non joignable
+        setConnexion(false);
+      }
+    }
+
+    // ── Bascule l'état d'un GPIO ───────────────────────────────
+    async function toggleGPIO(pin) {
+      const btn = document.getElementById('btn-' + pin);
+      btn.disabled = true;                          // désactive pendant l'envoi
+
+      const nouvelEtat = etats[pin] ? 0 : 1;       // inverse l'état actuel
+
+      try {
+        const url = BASE + '/gpio?pin=' + pin + '&state=' + nouvelEtat;
+        const rep  = await fetch(url, { signal: AbortSignal.timeout(2500) });
+        const data = await rep.json();
+        // Réponse attendue : { "pin": 25, "state": 1 }
+        mettreAJourUI(pin, data.state === 1);
+      } catch (e) {
+        // En cas d'erreur, on re-synchronise avec l'ESP32
+        await lireEtats();
+      } finally {
+        btn.disabled = false;                       // réactive le bouton
+      }
+    }
+
+    // ── Enregistrement du Service Worker ──────────────────────
+    // Remarque importante : le Service Worker nécessite HTTPS.
+    // Sur HTTP (comme ici avec l'ESP32), il sera silencieusement
+    // ignoré par le navigateur. L'app reste pleinement fonctionnelle,
+    // mais sans cache hors-ligne.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js')
+        .then(() => console.log('Service Worker enregistré'))
+        .catch(() => console.log('SW ignoré (HTTP)'));
+    }
+
+    // ── Démarrage de l'application ────────────────────────────
+    lireEtats();                        // lecture immédiate
+    setInterval(lireEtats, 3000);       // puis toutes les 3 secondes
+  </script>
+
+</body>
+</html>
